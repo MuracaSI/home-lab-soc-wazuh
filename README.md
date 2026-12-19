@@ -35,6 +35,7 @@ con salida a internet por NAT a través del Wi-Fi del host.
 | Wazuh Manager | 10.10.10.110 | SIEM (all-in-one) | Ubuntu 24.04 / Wazuh 4.14.8 |
 | Víctima | 10.10.10.120 | Endpoint monitorizado | Ubuntu 24.04 / agente 4.14.8 |
 | Kali | 10.10.10.50 | Atacante | Kali Linux (VirtualBox, bridged) |
+| DC01 | 10.10.10.10 | Controlador de dominio `soc.lab` + agente | Windows Server 2022 (VirtualBox, bridged) |
 
 **Convención de direccionamiento:** el ID de la VM en Proxmox coincide con el
 último octeto de su IP (VM 110 → .110, VM 120 → .120).
@@ -198,8 +199,44 @@ la NIC cableada al Minisforum, así que queda dentro de `10.10.10.0/24`.
    ![ipconfig de DC01](images/21-dc-ipconfig.png)
    ![DC01 alcanza al manager de Wazuh e internet](images/22-dc01-hostname-ping.png)
 
+### Promoción a controlador de dominio (`soc.lab`)
+
+```
+Install-WindowsFeature AD-Domain-Services -IncludeManagementTools
+Install-ADDSForest -DomainName "soc.lab" -DomainNetbiosName "SOC" -InstallDns
+```
+![Rol AD DS instalado](images/23-dc-rol-adds-instalado.png)
+![Install-ADDSForest](images/24-dc-promocion-addsforest.png)
+
+Las advertencias de la promoción (algoritmos compatibles con NT 4.0 y falta de
+delegación DNS) son las esperadas en un bosque nuevo sin dominio padre.
+![Promoción completada](images/25-dc-promocion-completada.png)
+![Inicio de sesión como SOC\Administrador](images/26-dc-login-dominio.png)
+![Get-ADDomain: soc.lab / SOC / DC01.soc.lab](images/27-dc-get-addomain.png)
+
+**DNS:** tras la promoción el cliente DNS del DC pasa a `127.0.0.1` y el DNS
+anterior (`1.1.1.1`) queda como reenviador, así que el DC resuelve tanto la
+zona del dominio como nombres externos.
+![DNS verificado](images/28-dc-dns-verificado.png)
+
+### Agente Wazuh en el DC
+
+Misma versión que el manager (4.14.8):
+```
+Invoke-WebRequest -Uri https://packages.wazuh.com/4.x/windows/wazuh-agent-4.14.8-1.msi -OutFile $env:TEMP\wazuh-agent.msi
+msiexec.exe /i $env:TEMP\wazuh-agent.msi /q WAZUH_MANAGER='10.10.10.110' WAZUH_AGENT_NAME='DC01'
+NET START WazuhSvc
+```
+![Agente instalado en DC01](images/29-dc-agente-wazuh-instalado.png)
+![DC01 activo en Wazuh junto a la víctima Ubuntu](images/30-wazuh-agente-dc01-activo.png)
+
 Snapshots en cada punto de retorno: `00-generalizada`, `01-base-lista`,
-`02-red-dc01`.
+`02-red-dc01`, `03-dc-promovido`, `04-agente-wazuh`.
+
+### Pendiente en esta fase
+- Política de auditoría avanzada en el DC (fallos Kerberos, evento 4771).
+- Usuarios de prueba en `soc.lab`.
+- Password spraying desde Kali → detección en Wazuh → regla propia (T1110.003, T1078).
 
 ---
 
@@ -224,7 +261,7 @@ Snapshots en cada punto de retorno: `00-generalizada`, `01-base-lista`,
 ## Próximos pasos
 
 - Endurecer el manager con UFW restringido a la red del lab (22, 443, 1514, 1515).
-- Añadir un segundo endpoint (Windows + Active Directory) y detectar ataques de credenciales.
+- Completar la fase 3: detectar ataques de credenciales contra AD.
 - Integrar MITRE ATT&CK navigator con las técnicas ya detectadas (T1110, T1078, T1548.003).
 
 ---
