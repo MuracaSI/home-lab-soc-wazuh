@@ -160,6 +160,49 @@ bloqueada `10.10.10.50`.
 
 ---
 
+## Fase 3 – Active Directory (en curso)
+
+Objetivo: añadir un controlador de dominio Windows al lab y detectar ataques de
+credenciales contra AD (T1110, T1078).
+
+### Preparación del DC (DC01 · 10.10.10.10)
+
+El DC corre en **VirtualBox en el PC** (no en Proxmox, que va justo de RAM con
+el manager de Wazuh). Igual que Kali, usa el adaptador en **modo puente** sobre
+la NIC cableada al Minisforum, así que queda dentro de `10.10.10.0/24`.
+
+1. **Clon completo** de una imagen limpia de Windows Server 2022, con MAC nuevas.
+   ![Clonado completo con MAC nuevas](images/16-dc-clonado-virtualbox.png)
+   ![Adaptador puente del DC](images/17-dc-virtualbox-bridge.png)
+
+2. **`sysprep /generalize /oobe /shutdown`** antes de configurar nada. Un clon
+   sin generalizar comparte el SID de máquina con la imagen original, y un equipo
+   con el mismo SID que el DC no se puede unir al dominio.
+   ![Sysprep generalizando](images/18-dc-sysprep-generalize.png)
+   ![OOBE tras sysprep](images/19-dc-oobe-tras-sysprep.png)
+
+3. **Disco ampliado de 30 a 60 GB.** La partición de recuperación estaba justo
+   detrás de C: y bloqueaba la extensión: se movió WinRE a C: (`reagentc
+   /disable`), se eliminó la partición con `diskpart`, se extendió C: con
+   `Resize-Partition` y se reactivó WinRE (`reagentc /enable`).
+   ![C: en 59,9 GB](images/20-dc-disco-ampliado.png)
+
+4. **Red e identidad:** IP fija `10.10.10.10/24`, gateway `10.10.10.1` (NAT del
+   Proxmox), DNS temporal `1.1.1.1` hasta instalar el rol de DNS, y equipo
+   renombrado a `DC01`.
+   ```
+   New-NetIPAddress -InterfaceAlias "Ethernet" -IPAddress 10.10.10.10 -PrefixLength 24 -DefaultGateway 10.10.10.1
+   Set-DnsClientServerAddress -InterfaceAlias "Ethernet" -ServerAddresses 1.1.1.1
+   Rename-Computer -NewName DC01 -Restart
+   ```
+   ![ipconfig de DC01](images/21-dc-ipconfig.png)
+   ![DC01 alcanza al manager de Wazuh e internet](images/22-dc01-hostname-ping.png)
+
+Snapshots en cada punto de retorno: `00-generalizada`, `01-base-lista`,
+`02-red-dc01`.
+
+---
+
 ## Troubleshooting / Lecciones aprendidas
 
 - **El Active Response no bloqueaba al principio.** Estaba configurado sobre la
